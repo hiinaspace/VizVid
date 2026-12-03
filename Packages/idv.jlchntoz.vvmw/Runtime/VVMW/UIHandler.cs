@@ -29,6 +29,7 @@ namespace JLChnToZ.VRC.VVMW {
             nameof(_OnSpeedChange),
             nameof(_OnSyncOffsetChange),
             nameof(_OnVolumeChange),
+            nameof(_OnLevelerChange),
             nameof(OnVideoEnd),
             nameof(OnVideoPause),
             nameof(OnVideoPlay),
@@ -229,6 +230,9 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel] Slider luminanceSlider;
         [SerializeField, LocalizedLabel] string luminancePropertyName = "_EmissionIntensity";
         int luminancePropertyId;
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerToggle))]
+        [SerializeField, LocalizedLabel] Toggle levelerToggle;
+        bool levelerChanging;
 
         bool hasUpdate, wasUnlocked, hasUnlockInit;
         byte selectedPlayer = 1;
@@ -263,6 +267,7 @@ namespace JLChnToZ.VRC.VVMW {
             }
             _OnUIUpdate();
             _OnVolumeChange();
+            _OnLevelerChange();
             _OnSyncOffsetChange();
             _OnSpeedChange();
             UpdatePlayerText();
@@ -418,6 +423,25 @@ namespace JLChnToZ.VRC.VVMW {
                 muteButtonObject.SetActive(!muted);
                 unmuteButtonObject.SetActive(muted);
             }
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerToggle() {
+            if (!Utilities.IsValid(levelerToggle)) return;
+            levelerChanging = true;
+            core.LevelerEnabled = levelerToggle.isOn;
+            levelerChanging = false;
+            levelerToggle.SetIsOnWithoutNotify(core.LevelerEnabled);
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerChange() {
+            if (!afterFirstRun || levelerChanging || !Utilities.IsValid(levelerToggle)) return;
+            levelerToggle.SetIsOnWithoutNotify(core.LevelerEnabled);
         }
 
 #if COMPILER_UDONSHARP
