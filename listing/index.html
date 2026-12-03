@@ -26,7 +26,7 @@
 </head>
 <body>
 <h1>VizVid loudness fork</h1>
-<p class="lead">A fork of <a href="https://github.com/JLChnToZ/VVMW">VizVid</a> by Hiina. It adds a loudness gain to each playlist entry, so loud videos can be turned down without touching the volume slider. <a href="https://github.com/hiinaspace/VizVid">Source and releases</a>.</p>
+<p class="lead">A fork of <a href="https://github.com/JLChnToZ/VVMW">VizVid</a> by Hiina. It adds a loudness gain to each playlist entry, so loud videos can be turned down without touching the volume slider, and an optional auto volume that players can turn on to keep any video near the level they chose. <a href="https://github.com/hiinaspace/VizVid">Source and releases</a>.</p>
 
 <p>VPM listing URL: <code>https://hiinaspace.github.io/VizVid/index.json</code> (<a href="vcc://vpm/addRepo?url=https://hiinaspace.github.io/VizVid/index.json">add to VCC</a>)</p>
 
@@ -77,6 +77,16 @@
   <p><span class="wrong">Wrong:</span> <code>0.00 dB (x1)</code> means that entry has no gain. If it adds "no gain array in this world", the gains were not saved into the scene before building (checks 3 and 4). If there is no <code>[VizVid] loudness gain</code> line at all, the world was built with upstream's VizVid or an older build, so build again after check 1.</p>
 </div>
 
+<h2>Auto volume</h2>
+<p>From <code>1.8.4-loudness.3</code>, the player UIs have an Auto Volume toggle in their settings panel (the gear). It is off by default. When a player turns it on, it keeps whatever is playing near the level they chose, including queued videos and typed URLs that have no playlist gain.</p>
+<ul>
+  <li><strong>The slider notch is your level.</strong> Auto volume moves the slider's handle as it works; an amber notch stays where you set it. Grabbing the slider resets auto volume and makes the level you're hearing the new target.</li>
+  <li><strong>Modes:</strong> Music (turns down only, gently), Movie (the default: turns down loud scenes fast, lifts quiet dialogue a little), Speech and Night (a narrower range). A responsiveness slider goes from Stable to Reflexive.</li>
+  <li><strong>It works after the playlist gain.</strong> A baked entry is measured as you hear it, so it is never turned down twice.</li>
+  <li>It can turn a video up above the notch, but never past the slider's full volume, so there is no boost with the slider at 100.</li>
+  <li>The settings are local to each player and saved with VizVid's other settings. World builders can drop the <code>Auto Volume Debug</code> prefab next to a player to see what it is doing.</li>
+</ul>
+<p><a href="auto-volume.html"><strong>Try it in your browser: Auto Volume Lab</strong></a>. It runs the same controller on test clips or your own audio files, and shows the loudness before and after.</p>
 <h2>Still not showing up? Run the VCC doctor</h2>
 <p><a href="vcc-doctor.ps1">vcc-doctor.ps1</a> is a read-only PowerShell script. It reports the VCC version, the pre-release setting, which listings are added, what VCC has cached from each, what the listings serve right now, recent VCC log lines about VizVid, and which VizVid each project has. Then it suggests a fix. Download it, open PowerShell in the download folder, and run:</p>
 <p><code>powershell -ExecutionPolicy Bypass -File .\vcc-doctor.ps1</code></p>
@@ -88,7 +98,7 @@
 
 <h2>Limits</h2>
 <ul>
-  <li>The gain only turns a video down. It never raises it.</li>
+  <li>The playlist gain only turns a video down. It never raises it. (Auto volume, when a player turns it on, can.)</li>
   <li>It applies to playlist entries. Queued videos and typed URLs play at full volume.</li>
   <li>"Bake YouTube loudness" needs a yt-dlp build that reports YouTube's loudness data. Stock yt-dlp does not yet. A patched build is on the <a href="https://github.com/hiinaspace/yt-dlp/tree/loudness-info"><code>loudness-info</code> branch</a> of a yt-dlp fork, for example via <code>uv tool install git+https://github.com/hiinaspace/yt-dlp@loudness-info</code> (this replaces your <code>yt-dlp</code> command). Then point the playlist editor's loudness yt-dlp setting at that executable. The branch is not part of upstream yt-dlp and may lag behind it.</li>
 </ul>

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## 1.8.4-loudness.3 - 2026-12-03
+Fork of 1.8.3 by Hiina (https://github.com/hiinaspace/VizVid), not an upstream release.
+### Added
+- Auto volume, off by default: a per-player toggle in the settings panels and Overlay Control that keeps any video near the level the player chose. A slow leveler, a fast ceiling for sudden loud scenes and a slow floor for quiet dialogue.
+- Modes Music, Movie (default), Speech and Night, and a Stable to Reflexive responsiveness slider. Mode, responsiveness and the learned target are saved with the other player settings.
+- The volume slider's handle shows the volume you hear; an amber notch marks where you set it. Grabbing the slider resets auto volume and learns the level you're hearing as the new target.
+- A one-line stats readout and a 30 s gain plot in the settings panels, and an optional `Auto Volume Debug` prefab showing each stage, the target and this video's loudness distribution before and after.
+- Auto volume measures after the playlist entry gain, so baked entries are never turned down twice.
+- The listing page has an Auto Volume Lab: the same controller running in the browser on test clips or local audio files.
+
 ## 1.8.4-loudness.2 - 2026-11-23
 Fork of 1.8.3 by Hiina (https://github.com/hiinaspace/VizVid), not an upstream release.
 ### Added

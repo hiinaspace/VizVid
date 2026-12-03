@@ -29,6 +29,7 @@ jobs:
           mkdir -p site
           cp listing/index.html site/index.html
           cp listing/vcc-doctor.ps1 site/vcc-doctor.ps1
+          cp listing/auto-volume.html site/auto-volume.html
       - name: Build index.json
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VizVid Auto Volume Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one console column. Transport, timeline, then the in-world panel mock and the range view beside the tuning rack. */
+:root {
+  color-scheme: dark;
+  --bg: #161c26;
+  --panel: #222b39;
+  --panel-2: #2b3547;
+  --line: #3a4659;
+  --fg: #e4ebf3;
+  --muted: #93a1b4;
+  --accent: #7fe0e0;      /* VizVid cyan: auto volume, heard level */
+  --accent-dim: #3f7f86;
+  --target: #f0b95e;      /* the level it aims for */
+  --source: #8b98ab;      /* the video as encoded */
+  --warn: #f08a7a;        /* ceiling stage */
+  --floor: #9fb7ff;       /* floor stage */
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+html, body { background: var(--bg); color: var(--fg); }
+body { font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 16px; }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 1.6rem; margin: 0; letter-spacing: .01em; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 1rem; margin: 0; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-weight: 500; font-size: .8rem; margin: 6px 0 0; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.lede { color: var(--muted); max-width: 76ch; margin: 4px 0 0; }
+ol.lede { padding-left: 1.3em; }
+ol.lede li { margin: 2px 0; }
+.lede a { color: inherit; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+button, select, .filebtn { font: inherit; color: var(--fg); background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; cursor: pointer; }
+button:hover, select:hover, .filebtn:hover { border-color: var(--accent-dim); }
+button:focus-visible, select:focus-visible, input:focus-visible, .filebtn:focus-within, .vol:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: #10262a; border-color: var(--accent); font-weight: 600; min-width: 92px; }
+button.on { border-color: var(--accent); color: var(--accent); }
+.filebtn input { display: none; }
+.time { font-family: var(--font-mono); color: var(--muted); }
+.pill { font-family: var(--font-mono); font-size: 12px; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.pill.live { color: #10262a; background: var(--accent); border-color: var(--accent); }
+.pill.byp { color: #2a1410; background: var(--warn); border-color: var(--warn); }
+canvas#tl { width: 100%; height: 320px; display: block; cursor: crosshair; border-radius: 6px; background: #121821; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.cols { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 880px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 16px; min-width: 0; }
+
+/* In-world panel mock */
+.vpanel { background: #33404f; border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
+.vrow { display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; align-items: center; }
+.ico { width: 22px; height: 22px; color: var(--accent); }
+.vol { position: relative; height: 26px; touch-action: none; cursor: pointer; }
+.vol .track { position: absolute; left: 0; right: 0; top: 8px; height: 10px; border-radius: 5px; background: #1e2631; }
+.vol .cutzone { position: absolute; top: 8px; height: 10px; background: repeating-linear-gradient(135deg, rgba(127,224,224,.3) 0 4px, transparent 4px 8px); }
+.vol .fill { position: absolute; left: 0; top: 8px; height: 10px; border-radius: 5px; background: var(--accent); }
+.vol .knob { position: absolute; top: 2px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.vol .notch { position: absolute; top: -2px; width: 3px; height: 30px; margin-left: -1.5px; background: var(--target); border-radius: 2px; }
+.check { width: 34px; height: 34px; border-radius: 7px; background: #1e2631; border: none; display: grid; place-items: center; padding: 0; }
+.check svg { width: 20px; height: 20px; color: var(--accent); opacity: 0; }
+.check[aria-pressed="true"] svg { opacity: 1; }
+.label { font-size: 15px; }
+.stats { font-family: var(--font-mono); font-size: 13px; text-align: center; color: var(--fg); }
+canvas#spark { width: 100%; height: 56px; display: block; border-radius: 6px; background: #1e2631; }
+.resp { display: grid; gap: 4px; }
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.modes button { background: #1e2631; border-color: transparent; padding: 6px 4px; font-size: 13px; }
+.modes button.on { border-color: var(--accent); color: var(--accent); }
+.resp .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.derived { font-family: var(--font-mono); font-size: 12px; color: var(--muted); text-align: center; }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.ro { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.ro b { display: block; font-family: var(--font-mono); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ro span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+/* Range view */
+canvas#range { width: 100%; height: 150px; display: block; border-radius: 6px; background: #121821; touch-action: none; cursor: ew-resize; }
+.rangehelp { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+
+/* Tuning rack */
+.rack { display: grid; gap: 14px; }
+.params { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 22px; }
+.param { display: grid; gap: 2px; min-width: 0; }
+.param .top { display: flex; justify-content: space-between; gap: 8px; }
+.param label { font-weight: 500; }
+.param .val { font-family: var(--font-mono); color: var(--accent); white-space: nowrap; }
+.param .help { font-size: 12px; color: var(--muted); }
+.tog { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.tog input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.tog .help { display: block; font-size: 12px; color: var(--muted); }
+details summary { cursor: pointer; color: var(--muted); }
+pre#json { font-family: var(--font-mono); font-size: 12px; background: #121821; padding: 10px; border-radius: 6px; overflow-x: auto; margin: 8px 0 0; }
+.rules { color: var(--muted); font-size: 13px; margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.rules b { color: var(--fg); font-weight: 500; }
+.kbd { font-family: var(--font-mono); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Auto Volume Lab</h1>
+    <p class="lede">What auto volume in the <a href="./">VizVid loudness fork</a> does, in your browser. This page runs the same controller as the in-world code, at the same 0.25 s update rate, on a test clip or on audio files you load (they stay on your computer; nothing is uploaded).</p>
+    <ol class="lede">
+      <li>Pick a test clip, or press "Load audio files…" (several files play as a playlist), then Play.</li>
+      <li>Press A/B (or <span class="kbd">B</span>) to hear the video with and without auto volume.</li>
+      <li>Try the modes (Music, Movie, Speech, Night) and the responsiveness slider. These are the only settings players get in the world; Movie is the default.</li>
+      <li>The volume slider works like the world's: auto volume moves the handle, the amber notch marks where you set it, and grabbing the slider makes the level you're hearing your new target.</li>
+      <li>The timeline and the Range view show how loud the video is before (grey) and after (cyan). The Tuning panel exposes the internals for the curious.</li>
+    </ol>
+  </header>
+
+  <section class="box row" aria-label="Source and transport">
+    <select id="preset" aria-label="Test clip">
+      <option value="steps">Steps: −16 / −5 / −16 LUFS music</option>
+      <option value="movie">Movie: quiet dialogue, loud action</option>
+      <option value="blast">Sudden blast: −18 → −4 → −18</option>
+      <option value="playlist">Playlist: three videos at −12, −6, −17</option>
+    </select>
+    <label class="filebtn">Load audio files…<input id="files" type="file" accept="audio/*,video/*,.m4a,.webm,.mka,.opus" multiple></label>
+    <button id="play" class="primary">Play</button>
+    <span class="time" id="time">0:00 / 0:00</span>
+    <button id="bypass" title="Hear the video without auto volume (B)">A/B: auto on</button>
+    <span class="pill" id="state">idle</span>
+    <span class="pill" id="ratepill">Udon rate</span>
+    <span class="muted" style="font-size:12px"><span class="kbd">Space</span> play · <span class="kbd">B</span> A/B · click the timeline to seek · several files play as a playlist</span>
+  </section>
+
+  <section class="box" aria-label="Loudness timeline">
+    <canvas id="tl" aria-label="Loudness over time: source, after auto volume, target, floor and ceiling, and gain"></canvas>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--source)"></i>source, 3 s loudness</span>
+      <span><i class="sw" style="background:var(--accent)"></i>after auto volume (live)</span>
+      <span><i class="sw" style="background:var(--accent-dim)"></i>predicted, no touches</span>
+      <span><i class="sw" style="background:var(--target)"></i>target</span>
+      <span><i class="sw" style="background:var(--warn)"></i>ceiling</span>
+      <span><i class="sw" style="background:var(--floor)"></i>floor</span>
+      <span>bottom lane: gain, +12 to −24 dB (red = ceiling stage)</span>
+    </div>
+  </section>
+
+  <div class="cols">
+    <div class="stack">
+      <section class="box" aria-label="Player panel">
+        <div class="vpanel">
+          <div class="vrow">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+            <div class="vol" id="vol" tabindex="0" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100">
+              <div class="track"></div><div class="cutzone" id="cutzone"></div><div class="fill" id="fill"></div><div class="notch" id="notch" title="Where you set it"></div><div class="knob" id="knob"></div>
+            </div>
+            <span class="num" id="volnum" style="min-width:3.5ch;text-align:right">80</span>
+          </div>
+          <div class="vrow">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+            <span class="label">Auto Volume</span>
+            <button class="check" id="enabled" aria-pressed="true" aria-label="Auto Volume"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+          </div>
+          <div class="modes" id="modes" role="group" aria-label="What you're watching"></div>
+          <div class="resp">
+            <input id="resp" type="range" min="0" max="1" step="0.01" aria-label="Responsiveness">
+            <div class="ends"><span>Stable</span><span>Responsiveness</span><span>Reflexive</span></div>
+            <div class="derived" id="derived"></div>
+          </div>
+          <div class="stats" id="stats">off   src --</div>
+          <canvas id="spark" aria-label="Last 30 seconds of gain"></canvas>
+        </div>
+        <div class="readouts" style="margin-top:12px">
+          <div class="ro"><span>gain</span><b id="r-cut">0.0 dB</b></div>
+          <div class="ro"><span>target</span><b id="r-target">−14.0</b></div>
+          <div class="ro"><span>estimate</span><b id="r-est">--</b></div>
+          <div class="ro"><span>source 3 s</span><b id="r-short">--</b></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="resetTarget">Reset learned target</button>
+          <span class="muted" style="font-size:12px">The target carries across videos, like a saved setting.</span>
+        </div>
+      </section>
+
+      <section class="box" aria-label="Range view">
+        <div class="row" style="justify-content:space-between">
+          <h2>Range</h2>
+          <span class="num muted" id="lra" style="font-size:12px"></span>
+        </div>
+        <canvas id="range" tabindex="0" aria-label="Loudness distribution of this video with floor, target and ceiling handles"></canvas>
+        <p class="rangehelp">Grey: this video's 3 s loudness as encoded. Cyan: where it lands after auto volume with these settings, if you don't touch the slider. Drag the floor, target and ceiling handles. LRA is EBU loudness range, the spread from the 10th to the 95th percentile.</p>
+      </section>
+    </div>
+
+    <section class="box rack" aria-label="Tuning">
+      <div class="row" style="justify-content:space-between">
+        <h2>Tuning</h2>
+        <div class="row">
+          <button id="presetCurrent" title="The first prototype: a single slow leveler">First prototype</button>
+          <button id="presetProposed" title="Slow leveler plus a fast ceiling">Proposed</button>
+          <button id="presetRange" title="Leveler with boost and a floor: a narrow range">Narrow range</button>
+        </div>
+      </div>
+      <div id="rack"></div>
+      <ol class="rules">
+        <li><b>Leveler</b> (slow): moves the gain toward target − estimate. Cut and boost amounts scale how much of that gap it closes. It turns down at the down rate, and turns up after the up hold at the up rate.</li>
+        <li><b>Ceiling</b> (fast): when the short window after the leveler goes over target + ceiling, it cuts the excess at the attack rate, and lets go at the release rate after the hold.</li>
+        <li><b>Floor</b> (slow): when the 3 s level after the leveler falls under target − floor and isn't near-silence, it boosts toward the floor.</li>
+        <li><b>Limits:</b> total gain stays between the deepest cut and the boost limit. Boost can't go past full volume, so turning up only works with the slider below 100.</li>
+        <li><b>Udon rate:</b> measures one 1024-sample snapshot every tick (Core reads GetSpectrumData every 0.25 s), while gain ramps run every frame.</li>
+      </ol>
+      <details>
+        <summary>Parameters as JSON, for the Udon port</summary>
+        <pre id="json"></pre>
+        <button id="copy" style="margin-top:6px">Copy JSON</button>
+      </details>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- parameters ----------
+const DEFAULTS = {
+  responsiveness: 0,
+  windowStable: 600, windowFast: 1, downStable: 2, downFast: 20, warmStable: 3, warmFast: 0.5,
+  upFraction: 0.25, upHold: 3, deadBand: 1,
+  cutAmount: 1, boostAmount: 0, maxCut: -18, maxBoost: 0,
+  defaultTarget: -14, silenceGate: 18, freeze: -50,
+  ceilingOn: true, ceilingAbove: 6, ceilingWindow: 0.5, ceilingAttack: 30, ceilingRelease: 2, ceilingHold: 2,
+  floorOn: false, floorBelow: 10, floorRate: 1, floorHold: 2,
+  udonRate: true, tick: 0.25, snapshot: 1024,
+  learn: true, carry: true,
+};
+const PRESET_CURRENT = { ...DEFAULTS, upFraction: 0, maxCut: -12, learn: false, carry: false, ceilingOn: false, floorOn: false };
+const PRESET_RANGE = { ...DEFAULTS, responsiveness: 0.5, boostAmount: 0.6, maxBoost: 9, floorOn: true, floorBelow: 8, ceilingAbove: 5 };
+// Content modes: the player-facing choice. Each sets the range shape (ceiling, floor, boost); responsiveness stays the player's own.
+const MODES = {
+  music:  { label: "Music",  title: "Keep the dynamics: only the slow leveler and a high ceiling for extremes. No boost.",
+            v: { cutAmount: 1, boostAmount: 0, maxBoost: 0, upFraction: 0.25, ceilingOn: true, ceilingAbove: 8, ceilingAttack: 20, ceilingRelease: 1.5, ceilingHold: 3, floorOn: false } },
+  movie:  { label: "Movie",  title: "Ceiling for action, slow floor for dialogue more than 12 dB under target.",
+            v: { cutAmount: 1, boostAmount: 0.3, maxBoost: 9, upFraction: 0.25, ceilingOn: true, ceilingAbove: 6, ceilingAttack: 30, ceilingRelease: 2, ceilingHold: 2, floorOn: true, floorBelow: 12, floorRate: 1, floorHold: 3 } },
+  speech: { label: "Speech", title: "Streams, talks, news: a narrow band around target, quiet voices brought up quickly.",
+            v: { cutAmount: 1, boostAmount: 0.7, maxBoost: 12, upFraction: 0.4, ceilingOn: true, ceilingAbove: 4, ceilingAttack: 40, ceilingRelease: 3, ceilingHold: 1.5, floorOn: true, floorBelow: 6, floorRate: 2, floorHold: 1.5 } },
+  night:  { label: "Night",  title: "Late night: tight ceiling, full boost. The loud parts never jump out.",
+            v: { cutAmount: 1, boostAmount: 1, maxBoost: 15, upFraction: 0.4, ceilingOn: true, ceilingAbove: 3, ceilingAttack: 60, ceilingRelease: 2, ceilingHold: 3, floorOn: true, floorBelow: 5, floorRate: 2, floorHold: 1.5 } },
+};
+const modeOf = (p = P) => Object.keys(MODES).find(k => Object.entries(MODES[k].v).every(([kk, vv]) => p[kk] === vv)) || null;
+const GROUPS = [
+  ["Leveler", [
+    ["windowStable", "Window at Stable", 30, 900, 10, "s", "How far back the estimate averages at the Stable end. 600 s ≈ the whole video, as in the current build."],
+    ["windowFast", "Window at Reflexive", 0.25, 10, 0.05, "s", "Averaging window at the Reflexive end. With the Udon rate on, under ~1 s is only a few snapshots."],
+    ["downStable", "Down rate at Stable", 0.5, 10, 0.5, "dB/s", ""],
+    ["downFast", "Down rate at Reflexive", 2, 80, 1, "dB/s", ""],
+    ["warmStable", "Warm-up at Stable", 0, 10, 0.1, "s", "Listening time in a new video before the first move."],
+    ["warmFast", "Warm-up at Reflexive", 0, 5, 0.1, "s", ""],
+    ["upFraction", "Up rate", 0, 1, 0.05, "× down", "Turning back up, as a fraction of the down rate. 0 = never turns up within a video."],
+    ["upHold", "Up hold", 0, 15, 0.5, "s", "How long it must stay under target before turning up. Stops pumping between beats."],
+    ["deadBand", "Dead band", 0, 6, 0.5, "dB", "How far from target before it moves."],
+    ["cutAmount", "Cut amount", 0, 1, 0.05, "×", "How much of an over-target gap it closes. 0.5 halves loud videos' distance to target."],
+    ["boostAmount", "Boost amount", 0, 1, 0.05, "×", "How much of an under-target gap it closes by turning up. Needs a boost limit above 0."],
+  ]],
+  ["Ceiling (fast)", [
+    ["ceilingAbove", "Ceiling above target", 1, 18, 0.5, "dB", "Short-term level allowed over target before the fast stage grabs it."],
+    ["ceilingWindow", "Ceiling window", 0.05, 3, 0.05, "s", "Averaging for the fast stage. With the Udon rate, the tick limits this."],
+    ["ceilingAttack", "Ceiling attack", 5, 120, 5, "dB/s", ""],
+    ["ceilingRelease", "Ceiling release", 0.5, 12, 0.5, "dB/s", ""],
+    ["ceilingHold", "Ceiling hold", 0, 8, 0.5, "s", "Time under the ceiling before it lets go."],
+  ]],
+  ["Floor (slow)", [
+    ["floorBelow", "Floor below target", 3, 30, 1, "dB", "3 s level allowed under target before it boosts."],
+    ["floorRate", "Floor rate", 0.2, 6, 0.2, "dB/s", ""],
+    ["floorHold", "Floor hold", 0, 10, 0.5, "s", "Time under the floor before it boosts."],
+  ]],
+  ["Limits", [
+    ["maxCut", "Deepest cut", -36, -3, 1, "dB", ""],
+    ["maxBoost", "Boost limit", 0, 18, 1, "dB", "Most it may turn up past your notch. Also capped by full volume."],
+    ["defaultTarget", "Default target", -30, -6, 0.5, "LUFS", "The target before you touch the slider."],
+    ["silenceGate", "Quiet hold", 6, 40, 1, "dB", "When the last 3 s are this far under target, it holds instead of turning up (pauses, fade-outs)."],
+    ["freeze", "Freeze level", -70, -30, 1, "LUFS", "Blocks quieter than this don't count toward any estimate."],
+  ]],
+  ["Udon emulation", [
+    ["tick", "Control tick", 0.02, 1, 0.01, "s", "How often Core measures and decides. The current build uses 0.25 s."],
+    ["snapshot", "Snapshot length", 256, 4096, 256, "samples", "Samples per measurement: Core's GetSpectrumData(512 bins) reads 1024."],
+  ]],
+];
+const TOGGLES = {
+  "Leveler": [["learn", "Learn target from the slider", "When you move the slider, the 3 s level you're hearing becomes the target."], ["carry", "Carry the gain into the next video", "Off: each video starts back at your notch."]],
+  "Ceiling (fast)": [["ceilingOn", "Ceiling stage on", "A fast second stage that only acts on peaks over the ceiling."]],
+  "Floor (slow)": [["floorOn", "Floor stage on", "Boosts quiet passages up to the floor, within the boost limit."]],
+  "Udon emulation": [["udonRate", "Emulate Udon's rate", "Off: measure every 256 samples with no gaps, as an ideal controller would."]],
+};
+const ALL_SPECS = GROUPS.flatMap(g => g[1]);
+let P = load("avl.params2", DEFAULTS);
+function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ? { ...d, ...v } : { ...d }; } catch { return { ...d }; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+const lerp = (a, b, t) => a + (b - a) * t;
+const glerp = (a, b, t) => Math.exp(lerp(Math.log(a), Math.log(b), t));
+function derived(p = P) {
+  const r = p.responsiveness, down = glerp(p.downStable, p.downFast, r);
+  return { window: glerp(p.windowStable, p.windowFast, r), down, up: down * p.upFraction, warm: lerp(p.warmStable, p.warmFast, r) };
+}
+
+// ---------- loudness ----------
+const FINE = 256;          // samples per controller step
+const DISP = 0.1;          // s per display block
+const toLufs = pw => pw > 0 ? -0.691 + 10 * Math.log10(pw) : -120;
+function kCoefs(fs) { // BS.1770 K-weighting at any rate (as in libebur128 / pyloudnorm)
+  let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+  let K = Math.tan(Math.PI * f0 / fs), Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+  let a0 = 1 + K / Q + K * K;
+  const s1 = { b: [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0], a: [2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0] };
+  f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan(Math.PI * f0 / fs);
+  a0 = 1 + K / Q + K * K;
+  const s2 = { a: [2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0] };
+  return [s1, s2];
+}
+function kPowerBlocks(chs, fs, bl) { // K-weighted mean square per block, summed over channels
+  const n = chs[0].length, nb = Math.floor(n / bl), out = new Float32Array(nb), [s1, s2] = kCoefs(fs);
+  for (const x of chs) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, w1 = 0, w2 = 0;
+    for (let b = 0; b < nb; b++) {
+      let acc = 0;
+      for (let i = b * bl, e = i + bl; i < e; i++) {
+        const v = x[i];
+        const y = s1.b[0] * v + s1.b[1] * x1 + s1.b[2] * x2 - s1.a[0] * y1 - s1.a[1] * y2;
+        x2 = x1; x1 = v; y2 = y1; y1 = y;
+        const w = y - 2 * z1 + z2 - s2.a[0] * w1 - s2.a[1] * w2;
+        z2 = z1; z1 = y; w2 = w1; w1 = w;
+        acc += w * w;
+      }
+      out[b] += acc / bl;
+    }
+  }
+  return out;
+}
+function lufsOf(chs, fs) {
+  const b = kPowerBlocks(chs, fs, Math.round(fs * 0.1)); let s = 0, c = 0;
+  for (const p of b) if (toLufs(p) > -70) { s += p; c++; }
+  return c ? toLufs(s / c) : -120;
+}
+function lra(levels) { // EBU Tech 3342 on 3 s levels: gate at -70 and 20 LU under their mean, then 95th - 10th percentile
+  const a = levels.filter(v => isFinite(v) && v > -70); if (a.length < 10) return null;
+  const mean = toLufs(a.reduce((s, v) => s + Math.pow(10, (v + 0.691) / 10), 0) / a.length);
+  const g = a.filter(v => v > mean - 20).sort((x, y) => x - y); if (g.length < 10) return null;
+  const q = f => g[Math.min(g.length - 1, Math.floor(f * (g.length - 1)))];
+  return { lra: q(0.95) - q(0.10), mean, lo: q(0.10), hi: q(0.95) };
+}
+
+// ---------- synthetic clips ----------
+const SR = 48000;
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()); }
+function music(n, seed) { // 120 bpm: kick, A-minor-ish saw pad, noise hats (port of tools/leveler-sim/synth_test.py)
+  const x = new Float32Array(n), r = rng(seed), roots = [220, 174.61, 261.63, 196], ph = [0, 0, 0]; let prevH = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, beat = (t * 2) % 1;
+    const kick = Math.sin(2 * Math.PI * (50 + 80 * Math.exp(-beat * 30)) * beat / 2) * Math.exp(-beat * 8);
+    const root = roots[Math.floor(t / 2) % 4];
+    let pad = 0;
+    for (let j = 0; j < 3; j++) { ph[j] += root * [1, 1.2, 1.5][j] / SR; for (let k = 1; k < 6; k++) pad += Math.sin(2 * Math.PI * k * ph[j]) / k; }
+    pad *= 0.12 * (0.6 + 0.4 * Math.exp(-((t * 4) % 1) * 3));
+    const h = gauss(r) * Math.exp(-((t * 4) % 1) * 40) * 0.15, hats = h - prevH; prevH = h;
+    x[i] = kick * 0.6 + pad + hats;
+  }
+  return x;
+}
+function dialog(n, seed) { // voiced buzz through a formant-ish lowpass, syllables and phrase pauses
+  const x = new Float32Array(n), r = rng(seed);
+  let ph = 0, lp = 0, lp2 = 0, env = 0, syl = 0, sylLen = 0.2, inPhrase = true, phraseLeft = 2 + r() * 3, f0 = 140;
+  for (let i = 0; i < n; i++) {
+    const dt = 1 / SR;
+    phraseLeft -= dt;
+    if (phraseLeft <= 0) { inPhrase = !inPhrase; phraseLeft = inPhrase ? 1.5 + r() * 3 : 0.4 + r() * 1.2; }
+    syl += dt; if (syl > sylLen) { syl = 0; sylLen = 0.12 + r() * 0.18; f0 = 110 + r() * 70; }
+    env += ((inPhrase ? Math.sin(Math.PI * syl / sylLen) : 0) - env) * 0.002;
+    ph += f0 * (1 + 0.02 * Math.sin(i / SR * 5)) / SR; if (ph > 1) ph -= 1;
+    const buzz = 2 * ph - 1 + 0.15 * gauss(r);
+    lp += (buzz - lp) * 0.12; lp2 += (lp - lp2) * 0.25;
+    x[i] = (lp2 * 1.4 + (lp - lp2) * 0.8) * env;
+  }
+  return x;
+}
+function action(n, seed) { // rumble bed, booms, debris bursts
+  const x = new Float32Array(n), r = rng(seed);
+  let rum = 0, next = 0.3, boomT = 9, boomF = 50, burstT = 9, burstA = 0, lpN = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    if (t >= next) { boomT = 0; boomF = 40 + r() * 30; burstT = 0; burstA = 0.5 + r() * 0.7; next = t + 0.35 + r() * 1.2; }
+    boomT += 1 / SR; burstT += 1 / SR;
+    const g = gauss(r);
+    rum += (g - rum) * 0.01; lpN += (g - lpN) * 0.3;
+    x[i] = rum * 1.5 + Math.sin(2 * Math.PI * boomF * boomT * (1 - boomT * 0.3)) * Math.exp(-boomT * 3) * 0.9 + lpN * burstA * Math.exp(-burstT * 6) * 0.6;
+  }
+  return x;
+}
+const GEN = { music, dialog, action };
+const PRESETS = {
+  steps:    [[["music", 20, -16], ["music", 70, -5, true], ["music", 15, -16]]],
+  movie:    [[["dialog", 25, -27], ["action", 15, -9, true], ["dialog", 25, -27], ["music", 20, -14]]],
+  blast:    [[["music", 25, -18], ["music", 12, -4, true], ["music", 25, -18]]],
+  playlist: [[["music", 35, -12]], [["music", 35, -6, true]], [["music", 35, -17]]],
+};
+function fit(raw, want, clip) { // scale (and soft-clip when loud) a section to a target loudness
+  const pk = raw.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
+  let g = 1 / pk, y;
+  for (let it = 0; it < 12; it++) {
+    y = new Float32Array(raw.length);
+    for (let i = 0; i < raw.length; i++) y[i] = clip ? Math.tanh(raw[i] * g * 1.5) * 0.98 : raw[i] * g;
+    const d = want - lufsOf([y, y], SR);
+    if (Math.abs(d) < 0.1) break;
+    g *= Math.pow(10, d / 20);
+  }
+  if (!clip) { let m = 0; for (const v of y) m = Math.max(m, Math.abs(v)); if (m > 0.99) for (let i = 0; i < y.length; i++) y[i] *= 0.99 / m; }
+  return y;
+}
+const presetCache = {};
+function buildPreset(name) {
+  if (presetCache[name]) return presetCache[name];
+  const parts = [], sections = [], starts = []; let t = 0, seed = 7;
+  for (const v of PRESETS[name]) {
+    starts.push(t);
+    for (const [kind, dur, want, clip] of v) {
+      parts.push(fit(GEN[kind](Math.round(dur * SR), seed++), want, !!clip));
+      sections.push({ t0: t, t1: t + dur, label: `${kind} ${want}` }); t += dur;
+    }
+  }
+  const n = parts.reduce((s, p) => s + p.length, 0), L = new Float32Array(n), R = new Float32Array(n);
+  let o = 0; for (const p of parts) { L.set(p, o); for (let i = 0; i < p.length; i++) R[o + i] = p[i] * 0.97; o += p.length; }
+  return presetCache[name] = { chs: [L, R], sr: SR, sections, starts };
+}
+
+// ---------- controller (the thing to port to Udon) ----------
+// Gains are in dB relative to the player's notch. Levels are source LUFS (before the notch).
+class AutoVolume {
+  constructor(p, target) {
+    this.p = p; this.target = target; this.enabled = true; this.U = 1;
+    this.lev = 0; this.levTarget = 0; this.ceil = 0; this.ceilTarget = 0; this.flo = 0; this.floTarget = 0;
+    this.snap = []; this.tickAcc = 0; this.videoStart();
+  }
+  videoStart() {
+    this.mean = 0; this.n = 0; this.short = 0; this.sn = 0; this.fast = 0; this.fn = 0;
+    this.t = 0; this.under = 0; this.ceilFree = 0; this.floUnder = 0;
+    if (!this.p.carry) this.lev = this.levTarget = this.ceil = this.ceilTarget = this.flo = this.floTarget = 0;
+  }
+  get estimate() { return this.n ? toLufs(this.mean) : null; }
+  get shortLevel() { return this.sn ? toLufs(this.short) : null; }
+  get fastLevel() { return this.fn ? toLufs(this.fast) : null; }
+  get boostCap() { return Math.max(0, Math.min(this.p.maxBoost, this.U > 0 ? -40 * Math.log10(this.U) : 0)); }
+  get gain() { return Math.max(this.p.maxCut - (this.p.ceilingOn ? 12 : 0), Math.min(this.boostCap, this.lev + this.ceil + this.flo)); }
+  touch() { // the player moved the slider: their level is now right
+    this.lev = this.levTarget = this.ceil = this.ceilTarget = this.flo = this.floTarget = 0; this.under = 0;
+    if (this.p.learn && this.sn && this.shortLevel > this.p.freeze) this.target = this.shortLevel;
+  }
+  // One controller step per FINE block; dt = its length. Udon rate: measure a snapshot and decide once per tick.
+  step(power, dt) {
+    const p = this.p;
+    this.snap.push(power); const keep = Math.max(1, Math.round(p.snapshot / FINE)); while (this.snap.length > keep) this.snap.shift();
+    this.t += dt;
+    if (!p.udonRate) { this.measure(power, dt); this.decide(dt); }
+    else {
+      this.tickAcc += dt;
+      if (this.tickAcc >= p.tick) { this.tickAcc -= p.tick; this.measure(this.snap.reduce((a, b) => a + b, 0) / this.snap.length, p.tick); this.decide(p.tick); }
+    }
+    this.ramp(dt);
+  }
+  measure(power, dt) {
+    const p = this.p, d = derived(p);
+    if (toLufs(power) <= p.freeze) return;
+    this.n++; this.mean += (power - this.mean) * Math.min(1, Math.max(1 / this.n, dt / d.window));
+    this.sn++; this.short += (power - this.short) * Math.min(1, Math.max(1 / this.sn, dt / 3));
+    this.fn++; this.fast += (power - this.fast) * Math.min(1, Math.max(1 / this.fn, dt / p.ceilingWindow));
+  }
+  decide(dt) {
+    const p = this.p, d = derived(p), est = this.estimate, sh = this.shortLevel;
+    if (!this.enabled) { this.levTarget = this.ceilTarget = this.floTarget = 0; return; }
+    if (est === null || this.t < d.warm) return;
+    // leveler
+    const gap = this.target - est;
+    const want = Math.max(p.maxCut, Math.min(this.boostCap, gap < 0 ? gap * p.cutAmount : gap * p.boostAmount));
+    const heard = est + this.lev;
+    const quietEnough = heard < this.target - p.deadBand && sh !== null && sh > this.target - p.silenceGate;
+    this.under = quietEnough ? this.under + dt : 0;
+    if (heard > this.target + p.deadBand && want < this.levTarget) this.levTarget = want;
+    else if (this.under >= p.upHold && want > this.levTarget) this.levTarget = want;
+    // ceiling: fast, only the excess over target + ceilingAbove
+    if (p.ceilingOn && this.fastLevel !== null) {
+      const need = Math.min(0, this.target + p.ceilingAbove - (this.fastLevel + this.lev));
+      if (need < this.ceilTarget - 0.01) { this.ceilTarget = need; this.ceilFree = 0; }
+      else { this.ceilFree += dt; if (this.ceilFree >= p.ceilingHold) this.ceilTarget = need; }
+    } else this.ceilTarget = 0;
+    // floor: slow boost when a non-silent passage sits under target - floorBelow
+    if (p.floorOn && sh !== null) {
+      const floorL = this.target - p.floorBelow, after = sh + this.lev + this.ceil;
+      if (after < floorL && sh > this.target - p.silenceGate) { this.floUnder += dt; if (this.floUnder >= p.floorHold) this.floTarget = Math.min(this.boostCap - this.lev, Math.max(this.floTarget, floorL - sh - this.lev)); }
+      else { this.floUnder = 0; if (after > floorL + p.deadBand || sh <= this.target - p.silenceGate) this.floTarget = Math.max(0, Math.min(this.floTarget, floorL - sh - this.lev)); }
+    } else this.floTarget = 0;
+  }
+  ramp(dt) {
+    const p = this.p, d = derived(p);
+    const mv = (v, t, down, up) => v > t ? Math.max(t, v - down * dt) : Math.min(t, v + up * dt);
+    const up = this.enabled ? d.up : 6; // switching off releases at 6 dB/s, as in the current build
+    this.lev = mv(this.lev, this.levTarget, d.down, up);
+    this.ceil = mv(this.ceil, this.ceilTarget, p.ceilingAttack, this.enabled ? p.ceilingRelease : 6);
+    this.flo = mv(this.flo, this.floTarget, 6, p.floorRate);
+  }
+}
+
+// ---------- state ----------
+let clip = null, fine = null, fineDt = 0, nDisp = 0, hist = null, pred = null;
+let U = load("avl.volume", { v: 0.8 }).v;   // slider position = the notch
+let ctl = new AutoVolume(P, load("avl.learned", { target: P.defaultTarget }).target); ctl.U = U;
+let ac = null, srcNode = null, cutGain = null, volGain = null, buffer = null;
+let playing = false, startedAt = 0, offset = 0, lastFine = 0, bypass = false;
+const $ = id => document.getElementById(id);
+
+function ensureAudio() {
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  cutGain = ac.createGain(); volGain = ac.createGain();
+  cutGain.connect(volGain).connect(ac.destination);
+  volGain.gain.value = U * U;
+}
+function makeBuffer() {
+  if (!ac || !clip) return;
+  buffer = ac.createBuffer(2, clip.chs[0].length, clip.sr);
+  buffer.copyToChannel(clip.chs[0], 0); buffer.copyToChannel(clip.chs[1] || clip.chs[0], 1);
+}
+const dispOf = f => Math.min(nDisp - 1, Math.floor(f * fineDt / DISP));
+function startFines() { return new Set(clip.starts.map(t => Math.round(t / fineDt))); }
+function videoAt(t) { let v = 0; clip.starts.forEach((s, i) => { if (t >= s) v = i; }); return v; }
+function setClip(c) {
+  stop(); clip = c; offset = 0; lastFine = 0;
+  fine = kPowerBlocks(c.chs, c.sr, FINE); fineDt = FINE / c.sr;
+  nDisp = Math.floor(c.chs[0].length / c.sr / DISP);
+  // source 3 s loudness per display block, restarting at each video
+  const s = new Float32Array(nDisp).fill(-120), starts = startFines(); let m = 0, k = 0;
+  for (let f = 0; f < fine.length; f++) {
+    if (starts.has(f)) { m = 0; k = 0; }
+    if (toLufs(fine[f]) > -70) { k++; m += (fine[f] - m) * Math.max(1 / k, fineDt / 3); }
+    s[dispOf(f)] = k ? toLufs(m) : -120;
+  }
+  clip.short = s;
+  hist = { heard: new Float32Array(nDisp).fill(NaN), est: new Float32Array(nDisp).fill(NaN), target: new Float32Array(nDisp).fill(NaN), gain: new Float32Array(nDisp).fill(NaN), ceil: new Float32Array(nDisp).fill(NaN) };
+  buffer = null; if (ac) makeBuffer();
+  ctl.videoStart(); ctl.lev = ctl.levTarget = ctl.ceil = ctl.ceilTarget = ctl.flo = ctl.floTarget = 0;
+  predict(); draw(); drawRange();
+}
+function predict() {
+  if (!fine) return;
+  const c = new AutoVolume({ ...P }, ctl.target); c.U = U;
+  const starts = startFines();
+  pred = { heard: new Float32Array(nDisp).fill(NaN), gain: new Float32Array(nDisp).fill(0) };
+  for (let f = 0; f < fine.length; f++) {
+    if (f && starts.has(f)) c.videoStart();
+    c.step(fine[f], fineDt);
+    const i = dispOf(f); pred.gain[i] = c.gain; pred.heard[i] = clip.short[i] + c.gain;
+  }
+}
+function position() { return playing ? offset + (ac.currentTime - startedAt) : offset; }
+function play() {
+  ensureAudio(); ac.resume(); if (!buffer) makeBuffer();
+  if (offset >= buffer.duration - 0.05) { offset = 0; lastFine = 0; ctl.videoStart(); }
+  srcNode = ac.createBufferSource(); srcNode.buffer = buffer; srcNode.connect(cutGain);
+  srcNode.start(0, offset); startedAt = ac.currentTime; playing = true;
+  srcNode.onended = () => { if (playing && position() >= buffer.duration - 0.05) { stop(); offset = buffer.duration; ui(); } };
+  ui();
+}
+function stop() {
+  if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch {} srcNode.disconnect(); srcNode = null; }
+  if (playing) offset = position();
+  playing = false; ui();
+}
+function seek(t) {
+  const was = playing; stop();
+  offset = Math.max(0, Math.min(t, clip.chs[0].length / clip.sr)); lastFine = Math.floor(offset / fineDt);
+  if (was) play(); draw(); drawRange();
+}
+
+function tick() {
+  if (playing && fine) {
+    const now = Math.min(Math.floor(position() / fineDt), fine.length), starts = startFines();
+    for (let f = lastFine; f < now; f++) {
+      if (f && starts.has(f)) ctl.videoStart();
+      ctl.step(fine[f], fineDt);
+      const i = dispOf(f);
+      hist.heard[i] = clip.short[i] + ctl.gain; hist.est[i] = ctl.estimate ?? NaN; hist.target[i] = ctl.target; hist.gain[i] = ctl.gain; hist.ceil[i] = ctl.ceil;
+    }
+    lastFine = Math.max(lastFine, now);
+    cutGain.gain.setTargetAtTime(bypass ? 1 : Math.pow(10, ctl.gain / 20), ac.currentTime, 0.015);
+  }
+  ui(); draw(); drawRange(); requestAnimationFrame(tick);
+}
+
+// ---------- UI ----------
+const fmt = (v, d = 1) => v === null || v === undefined || !isFinite(v) ? "--" : (v < 0 ? "−" : v > 0 && d >= 0 ? "" : "") + Math.abs(v).toFixed(d);
+const sfmt = (v, d = 1) => !isFinite(v) ? "--" : (v < -0.05 ? "−" : v > 0.05 ? "+" : "") + Math.abs(v).toFixed(d);
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+function ui() {
+  const dur = clip ? clip.chs[0].length / clip.sr : 0;
+  $("time").textContent = `${mmss(position())} / ${mmss(dur)}`;
+  $("play").textContent = playing ? "Pause" : "Play";
+  const st = $("state"), d = derived();
+  st.className = "pill" + (bypass ? " byp" : playing ? " live" : "");
+  st.textContent = bypass ? "bypassed" : !ctl.enabled ? "auto off" : !playing ? "paused" : ctl.t < d.warm ? "warming up" : ctl.ceil < -0.3 ? "ceiling grabbing" : ctl.flo > 0.3 ? "floor boosting" : ctl.lev < ctl.levTarget ? "turning up" : ctl.lev > ctl.levTarget ? "turning down" : "holding";
+  $("ratepill").textContent = P.udonRate ? `Udon rate: ${P.tick.toFixed(2)} s tick, ${P.snapshot}-sample snapshot` : "ideal rate: every 256 samples";
+  $("bypass").textContent = bypass ? "A/B: auto bypassed" : "A/B: auto on";
+  $("bypass").classList.toggle("on", bypass);
+  const g = bypass ? 0 : ctl.gain, eff = Math.min(1, U * Math.pow(10, g / 40));
+  $("knob").style.left = $("fill").style.width = (eff * 100) + "%";
+  $("notch").style.left = (U * 100) + "%";
+  $("cutzone").style.left = (Math.min(eff, U) * 100) + "%"; $("cutzone").style.width = (Math.abs(U - eff) * 100) + "%";
+  $("volnum").textContent = Math.round(eff * 100);
+  $("vol").setAttribute("aria-valuenow", Math.round(U * 100));
+  $("enabled").setAttribute("aria-pressed", String(ctl.enabled));
+  const est = ctl.estimate;
+  $("stats").textContent = ctl.enabled ? `${sfmt(ctl.gain)} dB   src ${fmt(est)} LUFS  (target ${fmt(ctl.target, 0)})` : `off   src ${fmt(est)}`;
+  $("r-cut").textContent = sfmt(ctl.gain) + " dB"; $("r-target").textContent = fmt(ctl.target);
+  $("r-est").textContent = fmt(est); $("r-short").textContent = fmt(ctl.shortLevel);
+  $("derived").textContent = `window ${d.window >= 100 ? Math.round(d.window) : d.window.toFixed(1)} s · down ${d.down.toFixed(1)} dB/s · up ${d.up.toFixed(1)} dB/s · warm-up ${d.warm.toFixed(1)} s`;
+  drawSpark();
+}
+function setupCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h];
+}
+const cssCache = {}; const css = n => cssCache[n] || (cssCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim());
+function draw() {
+  if (!clip) return;
+  const [g, w, h] = setupCanvas($("tl"));
+  g.clearRect(0, 0, w, h);
+  const padL = 42, padR = 8, laneH = 70, topH = h - laneH - 22, nb = nDisp;
+  const X = i => padL + (w - padL - padR) * i / nb, Y = l => 6 + (topH - 6) * (0 - Math.max(-54, Math.min(0, l))) / 54;
+  const laneTop = topH + 18, Yg = v => laneTop + (laneH - 4) * (12 - Math.max(-24, Math.min(12, v))) / 36;
+  g.font = "11px " + css("--font-mono"); g.lineWidth = 1;
+  for (let l = 0; l >= -54; l -= 6) { g.strokeStyle = "rgba(255,255,255,.06)"; g.beginPath(); g.moveTo(padL, Y(l)); g.lineTo(w - padR, Y(l)); g.stroke(); if (l % 12 === 0) { g.fillStyle = css("--muted"); g.fillText(l === 0 ? "0" : "−" + -l, 8, Y(l) + 4); } }
+  for (const s of clip.sections) {
+    g.fillStyle = css("--muted"); g.fillText(s.label.replace(/-/g, "−"), X(s.t0 / DISP) + 4, topH + 12);
+    g.strokeStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.moveTo(X(s.t0 / DISP), 0); g.lineTo(X(s.t0 / DISP), topH + 14); g.stroke();
+  }
+  for (const t of clip.starts) if (t > 0) { g.strokeStyle = css("--target"); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(t / DISP), 0); g.lineTo(X(t / DISP), h); g.stroke(); g.setLineDash([]); g.fillStyle = css("--target"); g.fillText("new video", X(t / DISP) + 4, 12); }
+  const line = (arr, color, width, dash) => {
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash || []); g.beginPath(); let on = false;
+    for (let i = 0; i < nb; i++) { const v = arr[i]; if (!isFinite(v) || v < -119) { on = false; continue; } const x = X(i), y = Y(v); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }
+    g.stroke(); g.setLineDash([]);
+  };
+  const curDisp = Math.floor(lastFine * fineDt / DISP);
+  const tgt = Float32Array.from(hist.target, (v, i) => isFinite(v) ? v : (i >= curDisp ? ctl.target : NaN));
+  if (P.ceilingOn) line(tgt.map(v => v + P.ceilingAbove), css("--warn"), 1, [2, 4]);
+  if (P.floorOn) line(tgt.map(v => v - P.floorBelow), css("--floor"), 1, [2, 4]);
+  line(clip.short, css("--source"), 1.2);
+  if (pred) line(pred.heard, css("--accent-dim"), 1.5, [4, 3]);
+  line(tgt, css("--target"), 1.5, [6, 4]);
+  line(hist.est, "#c7d2df", 1);
+  line(hist.heard, css("--accent"), 2.2);
+  // gain lane, 0 dB line, bars from it
+  g.fillStyle = "rgba(255,255,255,.04)"; g.fillRect(padL, laneTop, w - padL - padR, laneH - 4);
+  g.strokeStyle = "rgba(255,255,255,.18)"; g.beginPath(); g.moveTo(padL, Yg(0)); g.lineTo(w - padR, Yg(0)); g.stroke();
+  g.fillStyle = css("--muted"); g.fillText("+12", 8, laneTop + 9); g.fillText("0", 8, Yg(0) + 4); g.fillText("−24", 8, laneTop + laneH - 4);
+  for (let i = 0; i < nb; i++) {
+    const v = hist.gain[i]; if (!isFinite(v) || Math.abs(v) < 0.05) continue;
+    const x = X(i), bw = Math.max(1, X(i + 1) - x), y0 = Yg(0), y1 = Yg(v);
+    g.fillStyle = css("--accent"); g.fillRect(x, Math.min(y0, y1), bw, Math.abs(y1 - y0));
+    const c = hist.ceil[i]; if (isFinite(c) && c < -0.05) { g.fillStyle = css("--warn"); g.fillRect(x, y1 - (Yg(c) - y0), bw, Yg(c) - y0); }
+  }
+  if (pred) { g.strokeStyle = css("--accent-dim"); g.lineWidth = 1; g.beginPath(); for (let i = 0; i < nb; i++) { const y = Yg(pred.gain[i]); i ? g.lineTo(X(i), y) : g.moveTo(X(i), y); } g.stroke(); }
+  const px = X(position() / DISP); g.strokeStyle = css("--fg"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, h); g.stroke();
+}
+function drawSpark() { // the in-world sparkline: 60 bars, 30 s, hanging from the top, full depth = 12 dB
+  const [g, w, h] = setupCanvas($("spark"));
+  g.clearRect(0, 0, w, h);
+  const n = 60, bw = w / n, cur = fine ? Math.floor(lastFine * fineDt / DISP) : 0;
+  for (let i = 0; i < n; i++) {
+    const b = cur - 1 - (n - 1 - i) * 5, v = b >= 0 && hist ? hist.gain[b] : NaN;
+    g.fillStyle = isFinite(v) && v > 0.05 ? css("--floor") : css("--accent");
+    const depth = isFinite(v) ? Math.max(0.03, Math.min(1, Math.abs(v) / 12)) : 0.03;
+    g.fillRect(i * bw + 0.5, 3, bw - 1, (h - 6) * depth);
+  }
+}
+// range view: histograms of this video's 3 s levels, source and after auto volume, against floor / target / ceiling
+const RMIN = -45, RMAX = 0;
+let rangeGeom = null, dragging = null;
+function drawRange() {
+  if (!clip) return;
+  const [g, w, h] = setupCanvas($("range")); g.clearRect(0, 0, w, h);
+  const pad = 14, X = l => pad + (w - 2 * pad) * (Math.max(RMIN, Math.min(RMAX, l)) - RMIN) / (RMAX - RMIN), base = h - 26;
+  rangeGeom = { X, inv: x => RMIN + (x - pad) / (w - 2 * pad) * (RMAX - RMIN) };
+  const v = videoAt(position()), t0 = clip.starts[v], t1 = clip.starts[v + 1] ?? clip.chs[0].length / clip.sr;
+  const i0 = Math.round(t0 / DISP), i1 = Math.min(nDisp, Math.round(t1 / DISP));
+  const src = Array.from(clip.short.slice(i0, i1)).filter(x => x > -70);
+  const out = pred ? Array.from(pred.heard.slice(i0, i1)).filter(x => isFinite(x) && x > -70) : [];
+  const bins = 90, histo = a => { const hh = new Array(bins).fill(0); for (const x of a) { const b = Math.floor((x - RMIN) / (RMAX - RMIN) * bins); if (b >= 0 && b < bins) hh[b]++; } return hh; };
+  const hs = histo(src), ho = histo(out), mx = Math.max(1, ...hs, ...ho), bw = (w - 2 * pad) / bins;
+  // floor-ceiling band
+  const T = ctl.target;
+  if (P.floorOn || P.ceilingOn) { g.fillStyle = "rgba(240,185,94,.07)"; const a = X(P.floorOn ? T - P.floorBelow : RMIN), b = X(P.ceilingOn ? T + P.ceilingAbove : RMAX); g.fillRect(a, 8, b - a, base - 8); }
+  g.fillStyle = "rgba(139,152,171,.45)"; hs.forEach((c, i) => { const hh = (base - 12) * c / mx; g.fillRect(pad + i * bw, base - hh, bw - 0.5, hh); });
+  g.fillStyle = "rgba(127,224,224,.55)"; ho.forEach((c, i) => { const hh = (base - 12) * c / mx; g.fillRect(pad + i * bw + bw * 0.25, base - hh, bw * 0.5, hh); });
+  // axis
+  g.strokeStyle = "rgba(255,255,255,.2)"; g.beginPath(); g.moveTo(pad, base + 0.5); g.lineTo(w - pad, base + 0.5); g.stroke();
+  g.font = "11px " + css("--font-mono"); g.fillStyle = css("--muted");
+  for (let l = -40; l <= 0; l += 10) { g.fillText(l === 0 ? "0" : "−" + -l, X(l) - 8, base + 14); }
+  g.fillText("LUFS", w - pad - 30, base + 24 > h ? base + 14 : base + 24);
+  // handles
+  const handle = (l, color, label, on) => { if (!on) return; const x = X(l); g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.moveTo(x, 6); g.lineTo(x, base); g.stroke(); g.fillStyle = color; g.beginPath(); g.moveTo(x - 6, 4); g.lineTo(x + 6, 4); g.lineTo(x, 12); g.fill(); g.fillText(label, Math.min(w - 60, x + 5), 22); };
+  handle(T - P.floorBelow, css("--floor"), "floor", P.floorOn);
+  handle(T + P.ceilingAbove, css("--warn"), "ceiling", P.ceilingOn);
+  handle(T, css("--target"), "target", true);
+  // live heard level
+  const curI = Math.floor(lastFine * fineDt / DISP), live = curI > 0 ? hist.heard[Math.min(nDisp - 1, curI - 1)] : NaN;
+  if (isFinite(live) && playing) { g.fillStyle = css("--fg"); g.beginPath(); g.arc(X(live), base - 4, 4, 0, Math.PI * 2); g.fill(); }
+  const ls = lra(src), lo = lra(out);
+  $("lra").textContent = `video ${v + 1}: source ${ls ? fmt(ls.mean) + " LUFS, LRA " + ls.lra.toFixed(1) : "--"} → after ${lo ? fmt(lo.mean) + " LUFS, LRA " + lo.lra.toFixed(1) : "--"}`;
+}
+function rangePointer(e, down) {
+  if (!rangeGeom) return;
+  const r = $("range").getBoundingClientRect(), x = e.clientX - r.left, T = ctl.target;
+  if (down) {
+    const cands = [["target", T, true], ["ceiling", T + P.ceilingAbove, P.ceilingOn], ["floor", T - P.floorBelow, P.floorOn]].filter(c => c[2]);
+    let best = null, bd = 1e9; for (const c of cands) { const d = Math.abs(rangeGeom.X(c[1]) - x); if (d < bd) { bd = d; best = c[0]; } }
+    dragging = bd < 24 ? best : null;
+  }
+  if (!dragging) return;
+  const l = Math.round(rangeGeom.inv(x) * 2) / 2;
+  if (dragging === "target") { ctl.target = Math.max(-40, Math.min(-3, l)); save("avl.learned", { target: ctl.target }); }
+  if (dragging === "ceiling") P.ceilingAbove = Math.max(1, Math.min(18, l - T));
+  if (dragging === "floor") P.floorBelow = Math.max(3, Math.min(30, T - l));
+  changed();
+}
+
+// ---------- controls ----------
+function buildRack() {
+  const rack = $("rack"); rack.innerHTML = "";
+  for (const [name, specs] of GROUPS) {
+    const h = document.createElement("h3"); h.textContent = name; rack.appendChild(h);
+    const tg = document.createElement("div"); tg.className = "params"; tg.style.margin = "6px 0 4px";
+    for (const [k, label, help] of TOGGLES[name] || []) {
+      const el = document.createElement("label"); el.className = "tog";
+      el.innerHTML = `<input type="checkbox" id="p-${k}"><span>${label}<span class="help">${help}</span></span>`;
+      tg.appendChild(el); el.querySelector("input").addEventListener("change", e => { P[k] = e.target.checked; changed(); });
+    }
+    if (tg.children.length) rack.appendChild(tg);
+    const box = document.createElement("div"); box.className = "params";
+    for (const [k, label, min, max, step, unit, help] of specs) {
+      const el = document.createElement("div"); el.className = "param";
+      el.innerHTML = `<div class="top"><label for="p-${k}">${label}</label><span class="val" id="v-${k}"></span></div><input type="range" id="p-${k}" min="${min}" max="${max}" step="${step}">${help ? `<span class="help">${help}</span>` : ""}`;
+      box.appendChild(el); el.querySelector("input").addEventListener("input", e => { P[k] = +e.target.value; changed(); });
+    }
+    rack.appendChild(box);
+  }
+  refreshParamLabels();
+}
+function refreshParamLabels() {
+  for (const [k, , , , step, unit] of ALL_SPECS) { $("v-" + k).textContent = `${step >= 1 ? Math.round(P[k]) : fmt(P[k], step < 0.1 ? 2 : 1)} ${unit}`; $("p-" + k).value = P[k]; }
+  for (const k of Object.values(TOGGLES).flat().map(t => t[0])) $("p-" + k).checked = P[k];
+  $("resp").value = P.responsiveness;
+  const m = modeOf(); for (const b of $("modes").children) { b.classList.toggle("on", b.dataset.mode === m); b.setAttribute("aria-pressed", String(b.dataset.mode === m)); }
+  const d = derived();
+  $("json").textContent = JSON.stringify({ ...P, derivedAtThisResponsiveness: { window: +d.window.toFixed(2), down: +d.down.toFixed(2), up: +d.up.toFixed(2), warmup: +d.warm.toFixed(2) } }, null, 2);
+}
+function changed() { ctl.p = P; save("avl.params2", P); refreshParamLabels(); predict(); ui(); draw(); drawRange(); }
+$("resp").addEventListener("input", e => { P.responsiveness = +e.target.value; changed(); });
+$("presetCurrent").onclick = () => { Object.assign(P, PRESET_CURRENT); changed(); };
+$("presetProposed").onclick = () => { Object.assign(P, DEFAULTS); changed(); };
+$("presetRange").onclick = () => { Object.assign(P, PRESET_RANGE); changed(); };
+$("resetTarget").onclick = () => { ctl.target = P.defaultTarget; save("avl.learned", { target: ctl.target }); changed(); };
+$("enabled").onclick = () => { ctl.enabled = !ctl.enabled; ui(); };
+$("bypass").onclick = () => { bypass = !bypass; ui(); };
+$("play").onclick = () => playing ? stop() : play();
+$("copy").onclick = async () => { const t = $("json").textContent; try { await navigator.clipboard.writeText(t); $("copy").textContent = "Copied"; } catch { const r = document.createRange(); r.selectNodeContents($("json")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $("copy").textContent = "Selected, press Ctrl+C"; } setTimeout(() => $("copy").textContent = "Copy JSON", 1800); };
+$("tl").addEventListener("click", e => { if (!clip) return; const r = e.currentTarget.getBoundingClientRect(); const f = (e.clientX - r.left - 42) / (r.width - 50); seek(Math.max(0, f) * clip.chs[0].length / clip.sr); });
+$("range").addEventListener("pointerdown", e => { $("range").setPointerCapture(e.pointerId); rangePointer(e, true); });
+$("range").addEventListener("pointermove", e => { if (e.buttons & 1) rangePointer(e, false); });
+$("range").addEventListener("pointerup", () => { dragging = null; });
+$("preset").addEventListener("change", e => { $("state").textContent = "generating…"; setTimeout(() => setClip(buildPreset(e.target.value)), 20); });
+$("files").addEventListener("change", async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  ensureAudio(); $("state").textContent = "decoding…";
+  try {
+    const decoded = [];
+    for (const f of files) decoded.push(await ac.decodeAudioData(await f.arrayBuffer()));
+    const sr = ac.sampleRate, n = decoded.reduce((s, b) => s + b.length, 0), L = new Float32Array(n), R = new Float32Array(n), sections = [], starts = [];
+    let o = 0;
+    decoded.forEach((b, i) => { L.set(b.getChannelData(0), o); R.set(b.getChannelData(Math.min(1, b.numberOfChannels - 1)), o); starts.push(o / sr); sections.push({ t0: o / sr, t1: (o + b.length) / sr, label: files[i].name.replace(/\.[^.]+$/, "").slice(0, 30) }); o += b.length; });
+    setClip({ chs: [L, R], sr, sections, starts });
+    $("preset").selectedIndex = -1;
+  } catch (err) { $("state").textContent = "couldn't decode that file"; }
+});
+function volFromEvent(e) { const r = $("vol").getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); }
+function setVolume(v) { U = v; ctl.U = U; ctl.touch(); if (volGain) volGain.gain.setTargetAtTime(U * U, ac.currentTime, 0.02); save("avl.volume", { v: U }); save("avl.learned", { target: ctl.target }); predict(); ui(); drawRange(); }
+$("vol").addEventListener("pointerdown", e => { $("vol").setPointerCapture(e.pointerId); setVolume(volFromEvent(e)); });
+$("vol").addEventListener("pointermove", e => { if (e.buttons & 1) setVolume(volFromEvent(e)); });
+$("vol").addEventListener("keydown", e => { const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 0.02 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -0.02 : 0; if (d) { e.preventDefault(); setVolume(Math.max(0, Math.min(1, U + d))); } });
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea")) return;
+  if (e.code === "Space") { e.preventDefault(); playing ? stop() : play(); }
+  if (e.key === "b" || e.key === "B") { bypass = !bypass; ui(); }
+});
+window.addEventListener("resize", () => { draw(); drawRange(); });
+
+for (const [k, m] of Object.entries(MODES)) {
+  const b = document.createElement("button"); b.textContent = m.label; b.title = m.title; b.dataset.mode = k;
+  b.onclick = () => { Object.assign(P, m.v); changed(); }; $("modes").appendChild(b);
+}
+buildRack();
+setClip(buildPreset("steps"));
+requestAnimationFrame(tick);
+</script>
