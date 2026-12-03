@@ -32,13 +32,28 @@ namespace JLChnToZ.VRC.VVMW {
                 volumeUpdated = true;
             }
             if (volumeUpdated) UpdateVolume();
-            if (!string.IsNullOrEmpty(levelerPersistenceKey) && PlayerData.TryGetBool(player, levelerPersistenceKey, out bool leveler))
+            if (string.IsNullOrEmpty(levelerPersistenceKey)) return;
+            if (PlayerData.TryGetInt(player, levelerPersistenceKey + "Mode", out int mode)) {
+                levelerMode = Mathf.Clamp(mode, 0, 3);
+                ApplyLevelerMode();
+            }
+            if (PlayerData.TryGetFloat(player, levelerPersistenceKey + "Responsiveness", out float resp))
+                levelerResponsiveness = Mathf.Clamp01(resp);
+            if (PlayerData.TryGetFloat(player, levelerPersistenceKey + "Target", out float target)) {
+                lvHasLearned = target > LevelerFreeze;
+                lvLearnedTarget = target;
+            }
+            if (PlayerData.TryGetBool(player, levelerPersistenceKey, out bool leveler))
                 LevelerEnabled = leveler;
+            SendEvent("_OnLevelerChange");
         }
 
         void SaveLevelerToPersistence() {
-            if (enablePersistence && !string.IsNullOrEmpty(levelerPersistenceKey))
-                PlayerData.SetBool(levelerPersistenceKey, levelerEnabled);
+            if (!enablePersistence || string.IsNullOrEmpty(levelerPersistenceKey)) return;
+            PlayerData.SetBool(levelerPersistenceKey, levelerEnabled);
+            PlayerData.SetInt(levelerPersistenceKey + "Mode", levelerMode);
+            PlayerData.SetFloat(levelerPersistenceKey + "Responsiveness", levelerResponsiveness);
+            PlayerData.SetFloat(levelerPersistenceKey + "Target", lvHasLearned ? lvLearnedTarget : -99F);
         }
 
         void SaveVolumeToPersistence() {

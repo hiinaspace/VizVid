@@ -31,6 +31,7 @@ namespace JLChnToZ.VRC.VVMW {
             nameof(_OnVolumeChange),
             nameof(_OnLevelerChange),
             nameof(_OnLevelerTick),
+            nameof(_OnLevelerVolume),
             nameof(OnVideoEnd),
             nameof(OnVideoPause),
             nameof(OnVideoPlay),
@@ -235,6 +236,17 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel] Toggle levelerToggle;
         [SerializeField, LocalizedLabel] Text levelerStatsText;
         [SerializeField, LocalizedLabel] RectTransform[] levelerPlotBars; // oldest first; scaled down from the top by the cut
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerModeMusic))]
+        [SerializeField, LocalizedLabel] Toggle levelerMusicToggle;
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerModeMovie))]
+        [SerializeField, LocalizedLabel] Toggle levelerMovieToggle;
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerModeSpeech))]
+        [SerializeField, LocalizedLabel] Toggle levelerSpeechToggle;
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerModeNight))]
+        [SerializeField, LocalizedLabel] Toggle levelerNightToggle;
+        [BindEvent("m_OnValueChanged", nameof(_OnLevelerResponsivenessSlide))]
+        [SerializeField, LocalizedLabel] Slider levelerResponsivenessSlider;
+        [SerializeField, LocalizedLabel] RectTransform volumeNotch; // marks the slider value while auto volume moves the handle
         bool levelerChanging;
 
         bool hasUpdate, wasUnlocked, hasUnlockInit;
@@ -419,8 +431,7 @@ namespace JLChnToZ.VRC.VVMW {
 #endif
         void _OnVolumeChange() {
             if (!afterFirstRun) return;
-            if (Utilities.IsValid(volumeSlider))
-                volumeSlider.SetValueWithoutNotify(core.Volume);
+            _OnLevelerVolume();
             if (Utilities.IsValid(muteButtonObject) && Utilities.IsValid(unmuteButtonObject)) {
                 var muted = core.Muted;
                 muteButtonObject.SetActive(!muted);
@@ -445,8 +456,64 @@ namespace JLChnToZ.VRC.VVMW {
         void _OnLevelerChange() {
             if (!afterFirstRun) return;
             _OnLevelerTick();
+            _OnLevelerVolume();
+            int mode = core.LevelerMode;
+            if (Utilities.IsValid(levelerMusicToggle)) levelerMusicToggle.SetIsOnWithoutNotify(mode == Core.LevelerModeMusic);
+            if (Utilities.IsValid(levelerMovieToggle)) levelerMovieToggle.SetIsOnWithoutNotify(mode == Core.LevelerModeMovie);
+            if (Utilities.IsValid(levelerSpeechToggle)) levelerSpeechToggle.SetIsOnWithoutNotify(mode == Core.LevelerModeSpeech);
+            if (Utilities.IsValid(levelerNightToggle)) levelerNightToggle.SetIsOnWithoutNotify(mode == Core.LevelerModeNight);
+            if (Utilities.IsValid(levelerResponsivenessSlider)) levelerResponsivenessSlider.SetValueWithoutNotify(core.LevelerResponsiveness);
             if (levelerChanging || !Utilities.IsValid(levelerToggle)) return;
             levelerToggle.SetIsOnWithoutNotify(core.LevelerEnabled);
+        }
+
+        // Every frame while auto volume ramps: the handle shows the volume being heard, the notch the slider value.
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerVolume() {
+            if (!afterFirstRun) return;
+            if (Utilities.IsValid(volumeSlider))
+                volumeSlider.SetValueWithoutNotify(core.LevelerVisibleVolume);
+            if (Utilities.IsValid(volumeNotch)) {
+                bool show = core.LevelerEnabled && !core.Muted;
+                if (volumeNotch.gameObject.activeSelf != show) volumeNotch.gameObject.SetActive(show);
+                float v = core.Volume;
+                volumeNotch.anchorMin = new Vector2(v, volumeNotch.anchorMin.y);
+                volumeNotch.anchorMax = new Vector2(v, volumeNotch.anchorMax.y);
+            }
+        }
+
+        void SetLevelerMode(Toggle toggle, int mode) {
+            if (Utilities.IsValid(toggle) && toggle.isOn) core.LevelerMode = mode;
+            _OnLevelerChange();
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerModeMusic() => SetLevelerMode(levelerMusicToggle, Core.LevelerModeMusic);
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerModeMovie() => SetLevelerMode(levelerMovieToggle, Core.LevelerModeMovie);
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerModeSpeech() => SetLevelerMode(levelerSpeechToggle, Core.LevelerModeSpeech);
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerModeNight() => SetLevelerMode(levelerNightToggle, Core.LevelerModeNight);
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerResponsivenessSlide() {
+            if (Utilities.IsValid(levelerResponsivenessSlider)) core.LevelerResponsiveness = levelerResponsivenessSlider.value;
         }
 
 #if COMPILER_UDONSHARP
@@ -458,7 +525,7 @@ namespace JLChnToZ.VRC.VVMW {
                 float db = core.LevelerGainDb, est = core.LevelerLoudness;
                 string src = est > -90 ? "src " + est.ToString("F1") + " LUFS" : "src --";
                 levelerStatsText.text = core.LevelerEnabled
-                    ? db.ToString("F1") + " dB   " + src + "  (target " + core.LevelerTarget.ToString("F0") + ")"
+                    ? (db > 0.05F ? "+" : "") + db.ToString("F1") + " dB   " + src + "  (target " + core.LevelerTarget.ToString("F0") + ")"
                     : "off   " + src;
             }
             if (!Utilities.IsValid(levelerPlotBars) || levelerPlotBars.Length == 0) return;

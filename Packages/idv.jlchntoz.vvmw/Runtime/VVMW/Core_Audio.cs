@@ -28,6 +28,7 @@ namespace JLChnToZ.VRC.VVMW {
             set {
                 defaultVolume = Mathf.Clamp01(value);
                 if (value > 0) defaultMuted = false;
+                LevelerTouch(); // the slider is the player's level: auto volume restarts from it
                 UpdateVolume();
                 SaveVolumeToPersistence();
             }
@@ -89,7 +90,7 @@ namespace JLChnToZ.VRC.VVMW {
             var volume = currentFadeVolume * defaultVolume;
             volume *= volume; // Volume is not linear
             volume *= entryGain; // Per-entry gain is linear and applied after the square
-            volume *= levelerGain; // Runtime loudness leveler (1 when off)
+            volume = Mathf.Min(1, volume * levelerGain); // Auto volume (1 when off); boost is capped at full volume
             if (Utilities.IsValid(audioSources))
                 for (int i = 0, ic = audioSources.Length; i < ic; i++) {
                     var audioSource = audioSources[i];
