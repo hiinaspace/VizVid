@@ -27,7 +27,7 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel, Min(0.1F)] float levelerRate = 2F;
         [SerializeField, LocalizedLabel] float levelerMaxCut = -12F;
         // dB added to 10*log10(weighted spectrum power) to get LUFS; calibrated in the editor.
-        [SerializeField, LocalizedLabel] float levelerCalibration = 0.9F; // fitted in the editor on pink noise and three music clips (0.5 to 1.2)
+        [SerializeField, LocalizedLabel] float levelerCalibration = 2F; // fitted in the VRChat client on two clips (2.0, 2.1); the editor read 0.9
 
         float[] levelerSpectrum, levelerWeights;
         bool isLevelerTicking, isLevelerRamping;
