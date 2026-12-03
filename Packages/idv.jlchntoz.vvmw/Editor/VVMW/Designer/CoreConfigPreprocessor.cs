@@ -25,6 +25,7 @@ namespace JLChnToZ.VRC.VVMW.Editors {
                     var path = string.Join("/", pathStack);
                     core.volumePersistenceKey = $"VVMW:{path}:Volume";
                     core.mutedPersistenceKey = $"VVMW:{path}:Muted";
+                    core.levelerPersistenceKey = $"VVMW:{path}:Leveler";
                 }
 #endif
                 var audioControllers = new List<AbstractAudioController>();

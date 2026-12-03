@@ -237,6 +237,7 @@ namespace JLChnToZ.VRC.VVMW {
 #if VRC_ENABLE_PLAYER_PERSISTENCE
             RestoreFromPersistence(Networking.LocalPlayer);
 #endif
+            InitLeveler();
             SendEvent("_OnVizVidInit");
         }
 
@@ -615,6 +616,7 @@ namespace JLChnToZ.VRC.VVMW {
         /// </summary>
         public override void OnVideoStart() {
             SendEvent("_onVideoStart");
+            OnLevelerVideoStart();
             StartSyncTime();
         }
 

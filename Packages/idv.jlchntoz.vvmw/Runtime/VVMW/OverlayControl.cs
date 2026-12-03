@@ -35,7 +35,8 @@ namespace JLChnToZ.VRC.VVMW {
             InstaniatePrefabPosition = LocatableAttribute.InstaniatePrefabHierachyPosition.Before
         ), BindUdonSharpEvent(
             nameof(_OnTextureChanged),
-            nameof(_OnVolumeChange)
+            nameof(_OnVolumeChange),
+            nameof(_OnLevelerChange)
         ), LocalizedLabel(Key = "JLChnToZ.VRC.VVMW.Core")]
         Core core;
         [SerializeField, HideInInspector, BindUdonSharpEvent(
@@ -61,6 +62,8 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel] Button reloadButton;
         [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnHandToggle))]
         [SerializeField, LocalizedLabel] Toggle leftHandToggle, rightHandToggle;
+        [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerToggle))]
+        [SerializeField, LocalizedLabel] Toggle levelerToggleVR, levelerToggleDesktop;
         [BindEvent(nameof(Slider.onValueChanged), nameof(_OnOffsetChange))]
         [SerializeField, LocalizedLabel] Slider offsetSliderVR;
         [BindEvent(nameof(Slider.onValueChanged), nameof(_OnVolumeSliderChanged))]
@@ -95,7 +98,7 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, HideInInspector, Resolve(nameof(desktopModeFullscreenOverlay))] GameObject desktopModeFullscreenOverlayGO;
         [SerializeField, HideInInspector, BindUdonSharpEvent] LanguageManager languageManager;
         Rect normalRect = new Rect(0, 0, 1, 1), flippedRect = new Rect(0, 1, 1, -1);
-        bool vrMode, afterFirstRun, volumeChanging;
+        bool vrMode, afterFirstRun, volumeChanging, levelerChanging;
         VRCPlayerApi localPlayer;
         [NonSerialized] public bool isLeftHanded;
         float offset = 0.05F;
@@ -188,6 +191,7 @@ namespace JLChnToZ.VRC.VVMW {
                 UpdateHintText();
             }
             _OnVolumeChange();
+            _OnLevelerChange();
         }
 
         void UpdateHintText() {
@@ -382,6 +386,36 @@ namespace JLChnToZ.VRC.VVMW {
                 PlayerData.SetByte(PlayerPersistenceHandKey, 0);
 #endif
             }
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerToggle() {
+            var toggle = vrMode ? levelerToggleVR : levelerToggleDesktop;
+            if (!Utilities.IsValid(toggle)) return;
+            bool on = toggle.isOn;
+            levelerChanging = true;
+            for (int i = 0; i < matchingCoreCount; i++) {
+                var c = matchingCores[i];
+                if (Utilities.IsValid(c)) c.LevelerEnabled = on;
+            }
+            if (Utilities.IsValid(core)) core.LevelerEnabled = on;
+            levelerChanging = false;
+            UpdateLevelerToggles(on);
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerChange() {
+            if (!afterFirstRun || levelerChanging || !Utilities.IsValid(core)) return;
+            UpdateLevelerToggles(core.LevelerEnabled);
+        }
+
+        void UpdateLevelerToggles(bool on) {
+            if (Utilities.IsValid(levelerToggleVR)) levelerToggleVR.SetIsOnWithoutNotify(on);
+            if (Utilities.IsValid(levelerToggleDesktop)) levelerToggleDesktop.SetIsOnWithoutNotify(on);
         }
 
 #if COMPILER_UDONSHARP

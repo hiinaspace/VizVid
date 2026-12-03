@@ -89,6 +89,7 @@ namespace JLChnToZ.VRC.VVMW {
             var volume = currentFadeVolume * defaultVolume;
             volume *= volume; // Volume is not linear
             volume *= entryGain; // Per-entry gain is linear and applied after the square
+            volume *= levelerGain; // Runtime loudness leveler (1 when off)
             if (Utilities.IsValid(audioSources))
                 for (int i = 0, ic = audioSources.Length; i < ic; i++) {
                     var audioSource = audioSources[i];

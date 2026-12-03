@@ -9,6 +9,7 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel] internal bool enablePersistence = true;
         [SerializeField] internal string volumePersistenceKey;
         [SerializeField] internal string mutedPersistenceKey;
+        [SerializeField] internal string levelerPersistenceKey;
 
         /// <summary>
         /// Event called when player persistence data is loaded.
@@ -31,6 +32,13 @@ namespace JLChnToZ.VRC.VVMW {
                 volumeUpdated = true;
             }
             if (volumeUpdated) UpdateVolume();
+            if (!string.IsNullOrEmpty(levelerPersistenceKey) && PlayerData.TryGetBool(player, levelerPersistenceKey, out bool leveler))
+                LevelerEnabled = leveler;
+        }
+
+        void SaveLevelerToPersistence() {
+            if (enablePersistence && !string.IsNullOrEmpty(levelerPersistenceKey))
+                PlayerData.SetBool(levelerPersistenceKey, levelerEnabled);
         }
 
         void SaveVolumeToPersistence() {
@@ -50,6 +58,8 @@ namespace JLChnToZ.VRC.VVMW {
         void RestoreFromPersistence(VRCPlayerApi player) {}
 
         void SaveVolumeToPersistence() {}
+
+        void SaveLevelerToPersistence() {}
     }
 }
 #endif

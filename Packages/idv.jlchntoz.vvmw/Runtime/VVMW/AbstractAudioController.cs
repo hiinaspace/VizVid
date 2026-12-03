@@ -22,6 +22,7 @@ namespace JLChnToZ.VRC.VVMW {
             internalVolume = core.Volume;
             internalVolume *= internalVolume;
             internalVolume *= core.EntryGain;
+            internalVolume *= core.LevelerGain;
             UpdateVolume();
         }
 
