@@ -35,7 +35,8 @@
   <li>Add the listing above to VCC or ALCOM (Settings, Packages, Add Repository).</li>
   <li>Keep the upstream listing, <code>https://xtlcdn.github.io/vpm/</code>, added too. VizVid needs <code>vrcw-foundation</code> and <code>lazyswitch</code>, and those only come from there.</li>
   <li>Turn on pre-release packages. In VCC: Settings, Packages, Show Pre-Release Packages. In ALCOM: Settings, Show pre-release packages. The fork's versions end in <code>-loudness.N</code>, which counts as a pre-release.</li>
-  <li>Open your project, find "VizVid (loudness fork)", and pick the newest <code>1.8.4-loudness.N</code> version.</li>
+  <li>Open your project (Manage Project) and pick the newest <code>1.8.4-loudness.N</code> version of VizVid.</li>
+  <li><strong>VCC 2.4 only shows one listing's VizVid versions</strong> when both listings are added, usually upstream's. You will see "VizVid" with a latest version like <code>1.8.4-beta.0</code> and no <code>-loudness</code> versions in the dropdown. To get past it: open the "Selected Repos" dropdown at the top right of Manage Packages, untick "Explosive Theorem Lab. Metaverse Division", update VizVid to the newest <code>1.8.4-loudness.N</code> (VCC still adds the two dependencies from the unticked listing), then tick it again. Afterwards the row reads "VizVid (loudness fork)" with your version installed. Seen with VCC 2.4.5 on 2026-12-02.</li>
   <li>If the project already has VizVid, this replaces it. Back up the project first.</li>
 </ol>
 
@@ -75,6 +76,11 @@
   <p><span class="right">Right:</span> VRChat's output log, and the in-game debug console, show one line per entry played, like <code>[VizVid] loudness gain -7.16 dB (x0.4385) for entry 12</code>. The log is in <code>%LOCALAPPDATA%Low\VRChat\VRChat\output_log_*.txt</code> on Windows. The video is audibly quieter than the same video at full volume.</p>
   <p><span class="wrong">Wrong:</span> <code>0.00 dB (x1)</code> means that entry has no gain. If it adds "no gain array in this world", the gains were not saved into the scene before building (checks 3 and 4). If there is no <code>[VizVid] loudness gain</code> line at all, the world was built with upstream's VizVid or an older build, so build again after check 1.</p>
 </div>
+
+<h2>Still not showing up? Run the VCC doctor</h2>
+<p><a href="vcc-doctor.ps1">vcc-doctor.ps1</a> is a read-only PowerShell script. It reports the VCC version, the pre-release setting, which listings are added, what VCC has cached from each, what the listings serve right now, recent VCC log lines about VizVid, and which VizVid each project has. Then it suggests a fix. Download it, open PowerShell in the download folder, and run:</p>
+<p><code>powershell -ExecutionPolicy Bypass -File .\vcc-doctor.ps1</code></p>
+<p>Add <code>-Project "D:\path\to\your\project"</code> if your project isn't listed. The report is also saved as <code>vcc-doctor-report.txt</code> on the Desktop; send that file. It contains folder paths, which include your Windows user name.</p>
 
 <h2>What upstream updates do</h2>
 <p>This fork is based on upstream VizVid 1.8.3. A fork version like <code>1.8.4-loudness.2</code> counts as older than a final upstream <code>1.8.4</code>. When upstream publishes 1.8.4 or later, VCC will offer it as an update and may pick it first.</p>
