@@ -63,8 +63,20 @@ namespace JLChnToZ.VRC.VVMW {
 
         static float ToLufs(float power) => -0.691F + 10F * Mathf.Log10(Mathf.Max(power, 1e-12F));
 
+        // On enable (first and later): restart the tick, and finish a ramp a disable interrupted.
         void InitLeveler() {
             if (levelerEnabled) StartLevelerTick();
+            if (!Mathf.Approximately(levelerDb, levelerTargetDb)) {
+                levelerTargetDb = levelerEnabled ? levelerTargetDb : 0;
+                isLevelerRamping = true;
+                _LevelerRamp();
+            }
+        }
+
+        // Udon drops pending delayed events when the object is disabled, so the loop flags must not stay set.
+        void OnLevelerDisable() {
+            isLevelerTicking = false;
+            isLevelerRamping = false;
         }
 
         void ResetLevelerEstimate() {

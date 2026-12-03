@@ -225,7 +225,10 @@ namespace JLChnToZ.VRC.VVMW {
 
         void OnEnable() {
             RestoreActiveState();
-            if (afterFirstRun) return;
+            if (afterFirstRun) {
+                InitLeveler(); // delayed events were dropped while disabled
+                return;
+            }
             url = VRCUrl.Empty;
             foreach (var handler in playerHandlers)
                 handler.core = this;
@@ -252,6 +255,7 @@ namespace JLChnToZ.VRC.VVMW {
         void OnDisable() {
             StopBroadcastScreenTexture();
             if (Utilities.IsValid(activeHandler)) NotifyVideoEnd();
+            OnLevelerDisable();
         }
 
         public override void OnPlayerJoined(VRCPlayerApi player) {
