@@ -30,6 +30,7 @@ namespace JLChnToZ.VRC.VVMW {
             nameof(_OnSyncOffsetChange),
             nameof(_OnVolumeChange),
             nameof(_OnLevelerChange),
+            nameof(_OnLevelerTick),
             nameof(OnVideoEnd),
             nameof(OnVideoPause),
             nameof(OnVideoPlay),
@@ -232,6 +233,8 @@ namespace JLChnToZ.VRC.VVMW {
         int luminancePropertyId;
         [BindEvent(nameof(Toggle.onValueChanged), nameof(_OnLevelerToggle))]
         [SerializeField, LocalizedLabel] Toggle levelerToggle;
+        [SerializeField, LocalizedLabel] Text levelerStatsText;
+        [SerializeField, LocalizedLabel] RectTransform[] levelerPlotBars; // oldest first; scaled down from the top by the cut
         bool levelerChanging;
 
         bool hasUpdate, wasUnlocked, hasUnlockInit;
@@ -440,8 +443,36 @@ namespace JLChnToZ.VRC.VVMW {
         public
 #endif
         void _OnLevelerChange() {
-            if (!afterFirstRun || levelerChanging || !Utilities.IsValid(levelerToggle)) return;
+            if (!afterFirstRun) return;
+            _OnLevelerTick();
+            if (levelerChanging || !Utilities.IsValid(levelerToggle)) return;
             levelerToggle.SetIsOnWithoutNotify(core.LevelerEnabled);
+        }
+
+#if COMPILER_UDONSHARP
+        public
+#endif
+        void _OnLevelerTick() {
+            if (!afterFirstRun) return;
+            if (Utilities.IsValid(levelerStatsText) && levelerStatsText.gameObject.activeInHierarchy) {
+                float db = core.LevelerGainDb, est = core.LevelerLoudness;
+                string src = est > -90 ? "src " + est.ToString("F1") + " LUFS" : "src --";
+                levelerStatsText.text = core.LevelerEnabled
+                    ? db.ToString("F1") + " dB   " + src + "  (target " + core.LevelerTarget.ToString("F0") + ")"
+                    : "off   " + src;
+            }
+            if (!Utilities.IsValid(levelerPlotBars) || levelerPlotBars.Length == 0) return;
+            var first = levelerPlotBars[0];
+            if (!Utilities.IsValid(first) || !first.gameObject.activeInHierarchy) return;
+            int n = levelerPlotBars.Length, count = core.LevelerHistoryCount;
+            int stride = Mathf.Max(1, 120 / n);
+            for (int i = 0; i < n; i++) {
+                var bar = levelerPlotBars[i];
+                if (!Utilities.IsValid(bar)) continue;
+                int age = (n - 1 - i) * stride;
+                float cut = age < count ? Mathf.Clamp01(-core.GetLevelerHistoryDb(age) / 12F) : 0;
+                bar.localScale = new Vector3(1, Mathf.Max(cut, 0.02F), 1);
+            }
         }
 
 #if COMPILER_UDONSHARP

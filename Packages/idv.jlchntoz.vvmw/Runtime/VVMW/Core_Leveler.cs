@@ -19,6 +19,7 @@ namespace JLChnToZ.VRC.VVMW {
         const float LevelerWarmup = 3F;
         const float LevelerFreeze = -50F; // readings quieter than this (LUFS) are ignored
         const float LevelerReleaseRate = 6F; // dB/s back to unity when switched off
+        const int LevelerHistoryLength = 120; // 30 s of ticks, for the stats display
 
         [SerializeField, LocalizedLabel, FieldChangeCallback(nameof(LevelerEnabled))]
         bool levelerEnabled = false;
@@ -28,6 +29,7 @@ namespace JLChnToZ.VRC.VVMW {
         [SerializeField, LocalizedLabel] float levelerMaxCut = -12F;
         // dB added to 10*log10(weighted spectrum power) to get LUFS; calibrated in the editor.
         [SerializeField, LocalizedLabel] float levelerCalibration = 2F; // fitted in the VRChat client on two clips (2.0, 2.1); the editor read 0.9
+        [SerializeField, LocalizedLabel] bool levelerDebugLog = false; // one log line per second while playing
 
         float[] levelerSpectrum, levelerWeights;
         bool isLevelerTicking, isLevelerRamping;
@@ -35,6 +37,9 @@ namespace JLChnToZ.VRC.VVMW {
         double levelerAccum;
         int levelerAccumCount, levelerTicks;
         string levelerUrl;
+        float[] levelerHistDb, levelerHistLufs;
+        int levelerHistHead, levelerHistCount;
+        string levelerStatus = "";
 
         /// <summary>
         /// Whether the local loudness leveler is on. Off by default; per client, not synced.
@@ -60,6 +65,34 @@ namespace JLChnToZ.VRC.VVMW {
 
         /// <summary>The leveler's running integrated loudness estimate in LUFS, or -99 before the first reading.</summary>
         public float LevelerLoudness => levelerAccumCount > 0 ? ToLufs((float)(levelerAccum / levelerAccumCount)) : -99F;
+
+        /// <summary>The loudness the leveler aims for, in LUFS.</summary>
+        public float LevelerTarget => levelerTarget;
+
+        /// <summary>How many leveler samples (one per 0.25 s while playing) the history holds, up to 30 s.</summary>
+        public int LevelerHistoryCount => levelerHistCount;
+
+        /// <summary>The leveler's attenuation in dB, <paramref name="age"/> samples ago (0 = newest).</summary>
+        public float GetLevelerHistoryDb(int age) =>
+            age < 0 || age >= levelerHistCount ? 0 : levelerHistDb[(levelerHistHead - 1 - age + LevelerHistoryLength) % LevelerHistoryLength];
+
+        /// <summary>The leveler's loudness estimate in LUFS, <paramref name="age"/> samples ago (-99 before the first reading).</summary>
+        public float GetLevelerHistoryLoudness(int age) =>
+            age < 0 || age >= levelerHistCount ? -99F : levelerHistLufs[(levelerHistHead - 1 - age + LevelerHistoryLength) % LevelerHistoryLength];
+
+        void RecordLevelerSample() {
+            if (!Utilities.IsValid(levelerHistDb)) {
+                levelerHistDb = new float[LevelerHistoryLength];
+                levelerHistLufs = new float[LevelerHistoryLength];
+            }
+            levelerHistDb[levelerHistHead] = levelerDb;
+            levelerHistLufs[levelerHistHead] = LevelerLoudness;
+            levelerHistHead = (levelerHistHead + 1) % LevelerHistoryLength;
+            if (levelerHistCount < LevelerHistoryLength) levelerHistCount++;
+            if (levelerDebugLog && levelerTicks % 4 == 0)
+                Debug.Log("[VizVid Leveler] db=" + levelerDb.ToString("F2") + " target=" + levelerTargetDb.ToString("F2") +
+                    " est=" + LevelerLoudness.ToString("F2") + " readings=" + levelerAccumCount + "/" + levelerTicks + " " + levelerStatus);
+        }
 
         static float ToLufs(float power) => -0.691F + 10F * Mathf.Log10(Mathf.Max(power, 1e-12F));
 
@@ -91,6 +124,7 @@ namespace JLChnToZ.VRC.VVMW {
             if (url == levelerUrl) return;
             levelerUrl = url;
             ResetLevelerEstimate();
+            levelerHistCount = levelerHistHead = 0;
             levelerDb = levelerTargetDb = 0;
             levelerGain = 1;
             ApplyVolume();
@@ -112,6 +146,12 @@ namespace JLChnToZ.VRC.VVMW {
             }
             SendCustomEventDelayedSeconds(nameof(_LevelerTick), LevelerPeriod);
             if (!IsActiveInternal || !Utilities.IsValid(activeHandler) || !activeHandler.IsPlaying) return;
+            LevelerStep();
+            RecordLevelerSample();
+            SendEvent("_OnLevelerTick");
+        }
+
+        void LevelerStep() {
             float power = ReadLevelerPower();
             if (power < 0) return; // muted, silent output or no source: hold
             levelerTicks++;
@@ -130,9 +170,10 @@ namespace JLChnToZ.VRC.VVMW {
         // with the applied source volume divided out. Negative when it cannot be read.
         float ReadLevelerPower() {
             var src = assignedAudioSource;
-            if (!Utilities.IsValid(src)) return -1;
+            if (!Utilities.IsValid(src)) { levelerStatus = "no audio source"; return -1; }
             float vol = src.volume;
-            if (vol < 1e-3F) return -1;
+            if (vol < 1e-3F) { levelerStatus = "source volume 0"; return -1; }
+            levelerStatus = src.name + " vol=" + vol.ToString("F3");
             if (!Utilities.IsValid(levelerWeights)) BuildLevelerWeights();
             float sum = SpectrumPower(src);
             var srcR = assignedAudioSourceR;
